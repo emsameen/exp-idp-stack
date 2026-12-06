@@ -95,3 +95,22 @@ docker compose exec keycloak /opt/keycloak/bin/kc.sh export \
 ```
 
 > Note: Keep sensitive client secrets or user credentials out of Git if you commit exported realm files, or use environment placeholders. Custom login/account themes can be placed in `./themes/`, which is mounted to `/opt/keycloak/themes`.
+
+## Production Deployment (On-Prem & Azure)
+
+Before deploying outside localhost, apply these operational safeguards:
+
+### Shared Requirements
+- **TLS / Reverse Proxy**: Terminate HTTPS in front of Keycloak and switch `.env` to `KC_START_MODE=start`, `KC_HOSTNAME=https://auth.yourdomain.com`, and `KC_HOSTNAME_STRICT=true`.
+- **Restrict Port Exposure**: Bind host ports to `127.0.0.1` (or remove host port bindings when the reverse proxy shares `idp-stack_idp-net`). **Never expose port `9000`** (`/health`, `/metrics`) publicly.
+- **Backups**: Schedule automated off-host `pg_dump` backups for `postgres_data` alongside periodic realm JSON exports.
+- **Resource & Log Limits**: Configure Docker log rotation (`max-size`, `max-file`) and container memory limits to prevent disk exhaustion and unbounded JVM growth.
+- **Optimized Image *(optional)***: Build a custom image with `/opt/keycloak/bin/kc.sh build --db=postgres` and run with `start --optimized` for faster restarts.
+
+### On-Prem (Home Server / Linux VM)
+- Place **Caddy**, **Traefik**, or **Nginx** in front of `http://keycloak:8080` (with automatic Let's Encrypt certs), or expose via **Cloudflare Tunnel** / **Tailscale** to avoid opening router ports.
+- Restrict the host firewall to `443` (and `80` if using ACME HTTP-01) and protect `.env` with `chmod 600 .env`.
+
+### Azure
+- **Azure VM**: Use the same workflow as on-prem (`./deploy.sh` + reverse proxy) with an NSG allowing only `443` (and SSH from your IP). Optionally point `KC_DB_URL` (with `?sslmode=require`) to **Azure Database for PostgreSQL – Flexible Server**.
+- **Azure Container Apps (ACA)**: Pair Keycloak with **Azure Database for PostgreSQL – Flexible Server** (private VNet), inject secrets from **Azure Key Vault** via Managed Identity, use ACA's built-in HTTPS ingress (`KC_HTTP_ENABLED=true`, `KC_PROXY_HEADERS=xforwarded`), and point internal health probes to port `9000/health/ready`.
